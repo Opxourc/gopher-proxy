@@ -9,8 +9,7 @@ import (
 type BackendPool struct {
 	Backends []*Backend
 
-	// Current is the currently selected index in Backends,
-	// acting as a round-robin selector for load balancing.
+	// Current is the round-robin cursor for load balancing.
 	//
 	// Due to the lieklihood of concurrent access to this value,
 	// it is an atomic value to ensure that the index is safe to use.
@@ -22,15 +21,27 @@ func (bp *BackendPool) AddBackend(backend *Backend) {
 	bp.Backends = append(bp.Backends, backend)
 }
 
-// NextBackend moves the Current value to the next avaliable index or 0 in Backends.
+// NextBackend moves the Current value to the next healthy backend.
 // If there's no elements in Backends, nil will be returned instead.
 func (bp *BackendPool) NextBackend() *Backend {
-	if len(bp.Backends) == 0 {
+	length := len(bp.Backends)
+	if length == 0 {
 		return nil
 	}
 
-	index := (bp.Current.Add(1) - 1) % uint64(len(bp.Backends))
-	return bp.Backends[index]
+	healthyIndexes := make([]int, 0, length)
+	for i, backend := range bp.Backends {
+		if backend.IsAlive() {
+			healthyIndexes = append(healthyIndexes, i)
+		}
+	}
+
+	if len(healthyIndexes) == 0 {
+		return nil
+	}
+
+	index := (bp.Current.Add(1) - 1) % uint64(len(healthyIndexes))
+	return bp.Backends[healthyIndexes[index]]
 }
 
 // ServeHTTP implements the http.Handler interface for BackendPool.
