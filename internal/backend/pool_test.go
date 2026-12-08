@@ -72,3 +72,42 @@ func TestRequestForwarding(t *testing.T) {
 		}
 	}
 }
+
+func TestNextBackendSkipsUnhealthyBackends(t *testing.T) {
+	pool := &backend.BackendPool{}
+	backends := make([]*backend.Backend, 3)
+	for i := range backends {
+		var err error
+		backends[i], err = backend.NewBackend("http://backend-" + string(rune('a'+i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool.AddBackend(backends[i])
+	}
+
+	backends[1].SetAlive(false)
+
+	if got := pool.NextBackend(); got != backends[0] {
+		t.Fatalf("first backend = %p, want %p", got, backends[0])
+	}
+	if got := pool.NextBackend(); got != backends[2] {
+		t.Fatalf("second backend = %p, want %p", got, backends[2])
+	}
+	if got := pool.NextBackend(); got != backends[0] {
+		t.Fatalf("third backend = %p, want %p", got, backends[0])
+	}
+}
+
+func TestNextBackendReturnsNilWhenAllBackendsAreUnhealthy(t *testing.T) {
+	pool := &backend.BackendPool{}
+	backend, err := backend.NewBackend("http://backend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.SetAlive(false)
+	pool.AddBackend(backend)
+
+	if got := pool.NextBackend(); got != nil {
+		t.Fatalf("backend = %p, want nil", got)
+	}
+}
