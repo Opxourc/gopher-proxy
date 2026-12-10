@@ -1,6 +1,11 @@
 package backend
 
 import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"sync/atomic"
@@ -26,6 +31,35 @@ func NewBackend(rawURL string) (*Backend, error) {
 		ReverseProxy: proxy,
 	}
 	backend.Alive.Store(true)
+
+	// Handle potential errors the proxy may encounter when forwarding requests to a backend.
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		switch r.Context().Err() {
+		case context.Canceled:
+			// Client is gone; no response to return.
+			return
+		case context.DeadlineExceeded:
+			http.Error(w, http.StatusText(http.StatusGatewayTimeout), http.StatusGatewayTimeout)
+			return
+		}
+
+		status := http.StatusInternalServerError
+		var networkErr net.Error
+
+		switch {
+		case errors.As(err, &networkErr):
+			backend.SetAlive(false)
+			status = http.StatusBadGateway
+			if networkErr.Timeout() {
+				status = http.StatusGatewayTimeout
+			}
+		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+			backend.SetAlive(false)
+			status = http.StatusBadGateway
+		}
+
+		http.Error(w, http.StatusText(status), status)
+	}
 
 	return backend, nil
 }
