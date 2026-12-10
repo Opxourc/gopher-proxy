@@ -19,7 +19,7 @@ type Backend struct {
 	Alive        atomic.Bool
 }
 
-func NewBackend(rawURL string) (*Backend, error) {
+func NewBackend(rawURL string, transport *http.RoundTripper) (*Backend, error) {
 	url, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
@@ -31,6 +31,10 @@ func NewBackend(rawURL string) (*Backend, error) {
 		ReverseProxy: proxy,
 	}
 	backend.Alive.Store(true)
+
+	if transport != nil {
+		proxy.Transport = *transport
+	}
 
 	// Handle potential errors the proxy may encounter when forwarding requests to a backend.
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {

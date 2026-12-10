@@ -44,7 +44,7 @@ func TestRequestForwarding(t *testing.T) {
 	pool := &backend.BackendPool{}
 
 	for range 2 {
-		server, err := backend.NewBackend(createServer(t).URL)
+		server, err := backend.NewBackend(createServer(t).URL, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +78,7 @@ func TestNextBackendSkipsUnhealthyBackends(t *testing.T) {
 	backends := make([]*backend.Backend, 3)
 	for i := range backends {
 		var err error
-		backends[i], err = backend.NewBackend("http://backend-" + string(rune('a'+i)))
+		backends[i], err = backend.NewBackend("http://backend-"+string(rune('a'+i)), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +100,7 @@ func TestNextBackendSkipsUnhealthyBackends(t *testing.T) {
 
 func TestNextBackendReturnsNilWhenAllBackendsAreUnhealthy(t *testing.T) {
 	pool := &backend.BackendPool{}
-	backend, err := backend.NewBackend("http://backend")
+	backend, err := backend.NewBackend("http://backend", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

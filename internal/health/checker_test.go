@@ -21,7 +21,7 @@ func TestCheckBackend(t *testing.T) {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
-	be, err := backend.NewBackend(server.URL)
+	be, err := backend.NewBackend(server.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
