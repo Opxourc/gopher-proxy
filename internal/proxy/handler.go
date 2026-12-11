@@ -20,5 +20,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No backends available", http.StatusServiceUnavailable)
 		return
 	}
+
+	backend.IncrementRequests()
+	defer backend.DecrementRequests()
+
 	backend.ReverseProxy.ServeHTTP(w, r)
 }

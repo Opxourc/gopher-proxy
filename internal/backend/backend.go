@@ -14,9 +14,10 @@ import (
 // Backend is a server that handles forwarded requests from the reverse proxy
 // and returns responses for the proxy to use.
 type Backend struct {
-	URL          *url.URL
-	ReverseProxy *httputil.ReverseProxy
-	Alive        atomic.Bool
+	URL            *url.URL
+	ReverseProxy   *httputil.ReverseProxy
+	Alive          atomic.Bool
+	ActiveRequests atomic.Int64
 }
 
 func NewBackend(rawURL string, transport *http.RoundTripper) (*Backend, error) {
@@ -31,6 +32,7 @@ func NewBackend(rawURL string, transport *http.RoundTripper) (*Backend, error) {
 		ReverseProxy: proxy,
 	}
 	backend.Alive.Store(true)
+	backend.ActiveRequests.Store(0)
 
 	if transport != nil {
 		proxy.Transport = *transport
@@ -76,4 +78,23 @@ func (b *Backend) IsAlive() bool {
 // SetAlive sets the Active bool for the Backend.
 func (b *Backend) SetAlive(alive bool) {
 	b.Alive.Store(alive)
+}
+
+// IncrementRequests increases the count of active requests by 1.
+func (b *Backend) IncrementRequests() {
+	b.ActiveRequests.Add(1)
+}
+
+// DecrementRequests decreases the count of active requests by 1.
+// The active number of requests will never fall below 0.
+func (b *Backend) DecrementRequests() {
+	if b.GetActiveRequests()-1 < 0 {
+		return
+	}
+	b.ActiveRequests.Add(-1)
+}
+
+// GetActiveRequests returns the current count of active requests for this backend.
+func (b *Backend) GetActiveRequests() int64 {
+	return b.ActiveRequests.Load()
 }
