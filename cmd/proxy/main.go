@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/Opxourc/gopher-proxy/internal/backend"
+	"github.com/Opxourc/gopher-proxy/internal/balancer"
 	"github.com/Opxourc/gopher-proxy/internal/health"
+	"github.com/Opxourc/gopher-proxy/internal/proxy"
 )
 
 func main() {
@@ -20,6 +22,7 @@ func main() {
 	}
 	go healthChecker.Start()
 
+	handler := &proxy.Handler{Balancer: balancer.NewRoundRobin(pool)}
 	log.Println("reverse proxy listening on :8080")
-	log.Fatal(http.ListenAndServe(":8080", pool))
+	log.Fatal(http.ListenAndServe(":8080", handler))
 }
