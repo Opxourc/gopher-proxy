@@ -58,7 +58,7 @@ func TestLeastConnectionsNextBackend(t *testing.T) {
 			if tt.want >= 0 {
 				want = pool.Backends[tt.want]
 			}
-			lc := &balancer.LeastConnections{Pool: pool}
+			lc := balancer.NewLeastConnections(pool)
 			if got := lc.NextBackend(); got != want {
 				t.Errorf("NextBackend() = %p, want %p (pool index %d)", got, want, tt.want)
 			}
@@ -74,7 +74,7 @@ func (f leastConnTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestLeastConnectionsTracksActiveRequests(t *testing.T) {
 	pool := &backend.BackendPool{}
-	lc := &balancer.LeastConnections{Pool: pool}
+	lc := balancer.NewLeastConnections(pool)
 	fallback, err := backend.NewBackend("http://fallback.example", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,32 @@ func TestLeastConnectionsTracksActiveRequests(t *testing.T) {
 	if got := primary.GetActiveRequests(); got != 0 {
 		t.Errorf("active requests after forwarding = %d, want 0", got)
 	}
+	if got := lc.NextBackend(); got != fallback {
+		t.Errorf("first pick after forwarding = %p, want fallback %p", got, fallback)
+	}
 	if got := lc.NextBackend(); got != primary {
-		t.Errorf("backend after forwarding = %p, want primary %p", got, primary)
+		t.Errorf("second pick after forwarding = %p, want primary %p", got, primary)
+	}
+}
+
+func TestLeastConnectionsComparesLoadRelativeToWeight(t *testing.T) {
+	light := &backend.Backend{Weight: 1}
+	light.SetAlive(true)
+	light.IncrementRequests()
+	heavy := &backend.Backend{Weight: 3}
+	heavy.SetAlive(true)
+	heavy.IncrementRequests()
+	heavy.IncrementRequests()
+	lc := balancer.NewLeastConnections(&backend.BackendPool{
+		Backends: []*backend.Backend{light, heavy},
+	})
+
+	if got := lc.NextBackend(); got != heavy {
+		t.Errorf("with loads 1/1 and 2/3, selected %p, want %p", got, heavy)
+	}
+	heavy.IncrementRequests()
+	heavy.IncrementRequests()
+	if got := lc.NextBackend(); got != light {
+		t.Errorf("with loads 1/1 and 4/3, selected %p, want %p", got, light)
 	}
 }

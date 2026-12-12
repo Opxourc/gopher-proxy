@@ -18,6 +18,8 @@ type Backend struct {
 	ReverseProxy   *httputil.ReverseProxy
 	Alive          atomic.Bool
 	ActiveRequests atomic.Int64
+	Weight         int
+	CurrentWeight  int
 }
 
 func NewBackend(rawURL string, transport *http.RoundTripper) (*Backend, error) {
@@ -28,8 +30,10 @@ func NewBackend(rawURL string, transport *http.RoundTripper) (*Backend, error) {
 
 	proxy := httputil.NewSingleHostReverseProxy(url)
 	backend := &Backend{
-		URL:          url,
-		ReverseProxy: proxy,
+		URL:           url,
+		ReverseProxy:  proxy,
+		Weight:        1,
+		CurrentWeight: 0,
 	}
 	backend.Alive.Store(true)
 	backend.ActiveRequests.Store(0)

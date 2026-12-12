@@ -1,46 +1,51 @@
 package balancer
 
 import (
-	"sync/atomic"
+	"sync"
 
 	"github.com/Opxourc/gopher-proxy/internal/backend"
 )
 
-// RoundRobin implements the balancer.Balancer interface using a round-robin algorithm.
+// RoundRobin uses an algorithm that will evenly distribute requests among backends
+// with weights to allow certain backends to be prioritized more or less.
 type RoundRobin struct {
-	Pool    *backend.BackendPool
-	Current atomic.Uint64
+	pool *backend.BackendPool
+	mu   sync.Mutex
 }
 
 // NewRoundRobin creates a new RoundRobin balancer with the given backend pool.
 func NewRoundRobin(pool *backend.BackendPool) *RoundRobin {
-	rr := &RoundRobin{
-		Pool:    pool,
-		Current: atomic.Uint64{},
+	return &RoundRobin{
+		pool: pool,
+		mu:   sync.Mutex{},
 	}
-	rr.Current.Store(0)
-	return rr
 }
 
-// NextBackend implements the balancer.Balancer interface.
-// The algorithm is a simple round-robin that skips unhealthy backends.
 func (rr *RoundRobin) NextBackend() *backend.Backend {
-	length := len(rr.Pool.Backends)
-	if length == 0 {
-		return nil
-	}
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
 
-	healthyIndexes := make([]int, 0, length)
-	for i, backend := range rr.Pool.Backends {
-		if backend.IsAlive() {
-			healthyIndexes = append(healthyIndexes, i)
+	var (
+		selected    *backend.Backend
+		totalWeight int
+	)
+
+	for _, be := range rr.pool.Backends {
+		if !be.IsAlive() || be.Weight <= 0 {
+			continue
+		}
+
+		totalWeight += be.Weight
+		be.CurrentWeight += be.Weight
+
+		if selected == nil || be.CurrentWeight > selected.CurrentWeight {
+			selected = be
 		}
 	}
 
-	if len(healthyIndexes) == 0 {
-		return nil
+	if selected != nil {
+		selected.CurrentWeight -= totalWeight
 	}
 
-	index := (rr.Current.Add(1) - 1) % uint64(len(healthyIndexes))
-	return rr.Pool.Backends[healthyIndexes[index]]
+	return selected
 }
