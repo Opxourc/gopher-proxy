@@ -29,6 +29,10 @@ go.work.sum
 # env file
 .env
 
+# Config file
+config.yaml
+config.yml
+
 # Editor/IDE
-# .idea/
-# .vscode/
+.idea/
+.vscode/
