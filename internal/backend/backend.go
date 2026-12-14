@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 )
 
-// Backend is a server that handles forwarded requests from the reverse proxy
-// and returns responses for the proxy to use.
+// Backend is some server application that handles forwarded requests from the reverse proxy.
+// Responses from the server are sent back to the proxy after processing.
 type Backend struct {
 	URL            *url.URL
 	ReverseProxy   *httputil.ReverseProxy
@@ -22,7 +22,8 @@ type Backend struct {
 	CurrentWeight  int
 }
 
-func NewBackend(rawURL string, transport *http.RoundTripper) (*Backend, error) {
+// NewBackend creates a new backend
+func NewBackend(rawURL string, transport http.RoundTripper) (*Backend, error) {
 	url, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
@@ -39,7 +40,7 @@ func NewBackend(rawURL string, transport *http.RoundTripper) (*Backend, error) {
 	backend.ActiveRequests.Store(0)
 
 	if transport != nil {
-		proxy.Transport = *transport
+		proxy.Transport = transport
 	}
 
 	// Handle potential errors the proxy may encounter when forwarding requests to a backend.

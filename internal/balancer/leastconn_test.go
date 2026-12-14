@@ -90,7 +90,7 @@ func TestLeastConnectionsTracksActiveRequests(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
 	})
-	primary, err = backend.NewBackend("http://primary.example", &transport)
+	primary, err = backend.NewBackend("http://primary.example", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

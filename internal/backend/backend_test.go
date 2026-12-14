@@ -41,7 +41,7 @@ func TestRoundTripper(t *testing.T) {
 		}, nil
 	})
 
-	be, err := backend.NewBackend(target, &transport)
+	be, err := backend.NewBackend(target, transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestProxyErrorHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var transport http.RoundTripper = tt.forward
-			be, err := backend.NewBackend("http://backend.example", &transport)
+			be, err := backend.NewBackend("http://backend.example", transport)
 			if err != nil {
 				t.Fatal(err)
 			}

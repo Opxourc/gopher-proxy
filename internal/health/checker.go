@@ -15,6 +15,7 @@ import (
 type HealthChecker struct {
 	Pool     *backend.BackendPool
 	Interval time.Duration
+	Path     string
 	Client   *http.Client
 }
 
@@ -23,7 +24,10 @@ type HealthChecker struct {
 func (hc *HealthChecker) CheckBackend(be *backend.Backend) {
 	// The proxy shouldn't assume what health endpoint routing may be
 	// Use a environment variable to dynamically update the routing
-	route := os.Getenv("HEALTH_ROUTE")
+	route := hc.Path
+	if route == "" {
+		route = os.Getenv("HEALTH_ROUTE")
+	}
 	if route == "" {
 		log.Println("HEALTH_ROUTE environment variable is undefined and was defaulted to '/health'")
 		route = "/api"
