@@ -11,27 +11,12 @@ import (
 	"github.com/Opxourc/gopher-proxy/internal/config"
 	"github.com/Opxourc/gopher-proxy/internal/health"
 	"github.com/Opxourc/gopher-proxy/internal/proxy"
-	"go.yaml.in/yaml/v4"
 )
 
 func main() {
-	// Configuration file to setup the proxy.
-	file, err := os.Open("config.yaml")
+	cfg, err := config.Load(os.Getenv("CONFIG_PATH"))
 	if err != nil {
-		log.Fatalf("error opening config file: %v", err)
-	}
-	defer file.Close()
-
-	yamlDecoder := yaml.NewDecoder(file)
-	yamlDecoder.KnownFields(true)
-
-	cfg := config.Default()
-	if err := yamlDecoder.Decode(&cfg); err != nil {
-		log.Fatalf("error decoding YAML: %v", err)
-	}
-
-	if err := cfg.Validate(); err != nil {
-		log.Fatalf("error validating config: %v", err)
+		log.Fatal(err)
 	}
 
 	// Configure the cloned transport here before sharing it across backends.

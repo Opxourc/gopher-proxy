@@ -1,6 +1,16 @@
 package config
 
-import "time"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v4"
+)
 
 // Config is the required configuration of the proxy.
 // It specifiies how the proxy and it's contents should work and their limits.
@@ -78,4 +88,58 @@ type TLSConfig struct {
 
 type MetricsConfig struct {
 	Enabled bool `yaml:"enabled"`
+}
+
+// Load initializes a new Config with default values, optionally overriding
+// them with values from a YAML configuration file.
+//
+// If customPath is non-empty, Load uses the configuration file at the
+// specified path. Otherwise, Load searches the project root for a file
+// named config.yaml or config.yml.
+//
+// Fields defined in the configuration file override their corresponding
+// default values, while unspecified fields retain their defaults.
+//
+// If customPath is empty and no configuration file is found in the project
+// root, Load returns a Config populated entirely with default values.
+func Load(customPath string) (*Config, error) {
+	cfg := Default()
+	paths := []string{
+		"config.yaml",
+		"config.yml",
+	}
+
+	if customPath != "" {
+		switch strings.ToLower(filepath.Ext(customPath)) {
+		case ".yaml", ".yml":
+		default:
+			return nil, fmt.Errorf("config path env variable must have a .yaml or .yml extension: %q", customPath)
+		}
+		paths = []string{customPath}
+	}
+
+	for _, path := range paths {
+		file, err := os.Open(path)
+		if err != nil {
+			if customPath == "" && errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return nil, fmt.Errorf("open config file %q: %w", path, err)
+		}
+		defer file.Close()
+
+		decoder := yaml.NewDecoder(file)
+		decoder.KnownFields(true)
+
+		if err := decoder.Decode(cfg); err != nil {
+			return nil, fmt.Errorf("decode config file %q: %w", path, err)
+		}
+		if err := cfg.Validate(); err != nil {
+			return nil, fmt.Errorf("validate config file %q: %w", path, err)
+		}
+
+		return cfg, nil
+	}
+
+	return cfg, nil
 }
