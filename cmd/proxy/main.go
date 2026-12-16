@@ -19,14 +19,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Configure the cloned transport here before sharing it across backends.
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.MaxIdleConns = 100
-	transport.MaxIdleConnsPerHost = 10
-	transport.MaxConnsPerHost = 100
-	transport.IdleConnTimeout = 90 * time.Second
-	transport.TLSHandshakeTimeout = 5 * time.Second
-	transport.ResponseHeaderTimeout = 10 * time.Second
+	transport := proxy.NewTransport(cfg)
 
 	pool := &backend.BackendPool{}
 	for i, configBackend := range cfg.Backends {
