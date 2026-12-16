@@ -9,11 +9,13 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"sync/atomic"
+	"uuid"
 )
 
 // Backend is some server application that handles forwarded requests from the reverse proxy.
 // Responses from the server are sent back to the proxy after processing.
 type Backend struct {
+	ID             uuid.UUID
 	URL            *url.URL
 	ReverseProxy   *httputil.ReverseProxy
 	Alive          atomic.Bool
@@ -31,6 +33,7 @@ func NewBackend(rawURL string, transport http.RoundTripper) (*Backend, error) {
 
 	proxy := httputil.NewSingleHostReverseProxy(url)
 	backend := &Backend{
+		ID:            uuid.New(),
 		URL:           url,
 		ReverseProxy:  proxy,
 		Weight:        1,

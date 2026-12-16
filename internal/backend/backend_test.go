@@ -14,9 +14,6 @@ import (
 	"github.com/Opxourc/gopher-proxy/internal/backend"
 )
 
-// roundTripperFunc implements http.RoundTripper using a function
-// type instead of a struct. Calls to RoundTrip are delegated
-// directly to the underlying function.
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {

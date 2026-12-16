@@ -1,11 +1,58 @@
 package backend
 
-// BackendPool is a collection of Backends that can be used by the reverse proxy.
-type BackendPool struct {
-	Backends []*Backend
+import (
+	"slices"
+	"sync"
+	"uuid"
+)
+
+// Pool holds an ordered collection of backends.
+// Its zero value is ready to use.
+type Pool struct {
+	backends []*Backend
+	mu       sync.RWMutex
 }
 
-// AddBackend adds a Backend to the BackendPool.
-func (bp *BackendPool) AddBackend(backend *Backend) {
-	bp.Backends = append(bp.Backends, backend)
+// NewPool creates a pool with the given backends.
+func NewPool(backends ...*Backend) *Pool {
+	return &Pool{backends: slices.Clone(backends)}
+}
+
+// Add appends a Backend to the BackendPool.
+func (bp *Pool) Add(be *Backend) {
+	bp.mu.Lock()
+	defer bp.mu.Unlock()
+
+	bp.backends = append(bp.backends, be)
+}
+
+// Delete removes the first backend with the given ID and reports whether it was found.
+func (bp *Pool) Delete(id uuid.UUID) bool {
+	bp.mu.Lock()
+	defer bp.mu.Unlock()
+
+	for i, be := range bp.backends {
+		if be != nil && be.ID == id {
+			bp.backends = slices.Delete(bp.backends, i, i+1)
+			return true
+		}
+	}
+
+	return false
+}
+
+// Backends returns a snapshot of pool membership, not copies of the backends.
+func (bp *Pool) Backends() []*Backend {
+	bp.mu.RLock()
+	defer bp.mu.RUnlock()
+
+	return slices.Clone(bp.backends)
+}
+
+// Count returns the number of backends in the pool.
+func (bp *Pool) Count() int {
+	bp.mu.RLock()
+	defer bp.mu.RUnlock()
+
+	return len(bp.backends)
 }
