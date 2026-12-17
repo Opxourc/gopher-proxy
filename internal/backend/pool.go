@@ -14,8 +14,11 @@ type Pool struct {
 }
 
 // NewPool creates a pool with the given backends.
-func NewPool(backends ...*Backend) *Pool {
-	return &Pool{backends: slices.Clone(backends)}
+func NewPool(b *[]*Backend) *Pool {
+	return &Pool{
+		backends: slices.Clone(*b),
+		mu:       sync.RWMutex{},
+	}
 }
 
 // Add appends a Backend to the BackendPool.
