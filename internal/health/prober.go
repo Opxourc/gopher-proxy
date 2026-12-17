@@ -2,10 +2,12 @@ package health
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"time"
 
 	"github.com/Opxourc/gopher-proxy/internal/backend"
+	"github.com/Opxourc/gopher-proxy/internal/config"
 )
 
 // Prober periodically checks the health of the backends in its pool when enabled.
@@ -27,7 +29,25 @@ type Prober struct {
 	Interval         time.Duration
 }
 
+// NewProber creates a new prober with the provided configuration and pool.
+func NewProber(cfg config.ProberConfig, pool *backend.Pool) Prober {
+	return Prober{
+		Enabled:          cfg.Enabled,
+		FailureThreshold: cfg.FailureThreshold,
+		SuccessThreshold: cfg.SuccessThreshold,
+		BackendPings:     make(map[*backend.Backend]int),
+		ExpectedStatuses: maps.Clone(cfg.ExpectedStatuses),
+		Method:           cfg.Method,
+		Client:           &http.Client{Timeout: cfg.Timeout},
+		Pool:             pool,
+		Interval:         cfg.Interval,
+	}
+}
+
 func (p *Prober) probe(ctx context.Context, be *backend.Backend) bool {
+	if be.URL == nil {
+		return false
+	}
 	req, err := http.NewRequestWithContext(ctx, p.Method, be.URL.String(), nil)
 	if err != nil {
 		return false
@@ -37,20 +57,39 @@ func (p *Prober) probe(ctx context.Context, be *backend.Backend) bool {
 	if err != nil {
 		return false
 	}
+	defer resp.Body.Close()
 
-	if _, ok := p.ExpectedStatuses[resp.StatusCode]; !ok {
-		return false
-	}
-
-	return true
+	_, ok := p.ExpectedStatuses[resp.StatusCode]
+	return ok
 }
 
 func (p *Prober) probeAll(ctx context.Context) {
-	for _, b := range p.Pool.Backends() {
+	backends := p.Pool.Backends()
+	members := make(map[*backend.Backend]struct{}, len(backends))
+	for _, b := range backends {
+		members[b] = struct{}{}
+	}
+	for b := range p.BackendPings {
+		if _, present := members[b]; !present {
+			delete(p.BackendPings, b)
+		}
+	}
+
+	for _, b := range backends {
+		if ctx.Err() != nil {
+			return
+		}
+		if b == nil {
+			continue
+		}
+		success := p.probe(ctx, b)
+		if ctx.Err() != nil {
+			return
+		}
 		cur := p.BackendPings[b]
 
 		// Greater than and Less than operators are used without equals to prevent overflow.
-		if p.probe(ctx, b) {
+		if success {
 			if cur < 0 {
 				cur = 0
 			}
@@ -76,9 +115,17 @@ func (p *Prober) probeAll(ctx context.Context) {
 	}
 }
 
-// Start begins checks the avaliability of backends in a pool.
-// This should be ran in a seperate gorountine so it's non-blocking.
+// Start checks backend availability until ctx is canceled. A prober must not
+// be started concurrently or reconfigured while running.
 func (p *Prober) Start(ctx context.Context) {
+	if !p.Enabled || p.Interval <= 0 || p.Pool == nil || p.Client == nil ||
+		p.SuccessThreshold <= 0 || p.FailureThreshold <= 0 || ctx.Err() != nil {
+		return
+	}
+	if p.BackendPings == nil {
+		p.BackendPings = make(map[*backend.Backend]int)
+	}
+
 	t := time.NewTicker(p.Interval)
 	defer t.Stop()
 
@@ -87,9 +134,6 @@ func (p *Prober) Start(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if !p.Enabled {
-				continue
-			}
 			p.probeAll(ctx)
 		}
 	}
