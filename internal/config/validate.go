@@ -15,11 +15,9 @@ import (
 // Validate checks whether the configuration can be used by the proxy.
 func (c *Config) Validate() error {
 	for _, validate := range []func() error{
-		c.Balancer.validate,
 		c.Proxy.validate,
-		c.Backends.validate,
+		c.Upstreams.validate,
 		c.Transport.validate,
-		c.Health.validate,
 		c.Logging.validate,
 		c.TLS.validate,
 		c.Metrics.validate,
@@ -55,20 +53,41 @@ func (p ProxyConfig) validate() error {
 	return nil
 }
 
-func (b BalancerConfig) validate() error {
-	switch b.Algorithm {
-	case balancer.AlgoLeastConnections, balancer.AlgoRoundRobin:
-		return nil
-	default:
-		return fmt.Errorf("balancer.algorithm: unknown algorithm %q", b.Algorithm)
+func (up UpstreamConfigs) validate() error {
+	if len(up) == 0 {
+		return fmt.Errorf("upstreams: must contain at least one upstream")
 	}
+	names := make(map[string]struct{}, len(up))
+	for i, upstream := range up {
+		if strings.TrimSpace(upstream.Name) == "" {
+			return fmt.Errorf("upstreams[%d].name: must not be blank", i)
+		}
+		if _, exists := names[upstream.Name]; exists {
+			return fmt.Errorf("upstreams[%d].name: duplicate name %q", i, upstream.Name)
+		}
+		names[upstream.Name] = struct{}{}
+
+		switch upstream.Algorithm {
+		case balancer.AlgoLeastConnections, balancer.AlgoRoundRobin:
+		default:
+			return fmt.Errorf("upstreams[%d].algorithm: unknown algorithm %q", i, upstream.Algorithm)
+		}
+
+		if err := upstream.Pool.Backends.validate(); err != nil {
+			return fmt.Errorf("upstreams[%d].pool.%w", i, err)
+		}
+		if err := upstream.Pool.HealthCheck.validate(); err != nil {
+			return fmt.Errorf("upstreams[%d].pool.health_check.%w", i, err)
+		}
+	}
+	return nil
 }
 
-func (backends BackendsConfig) validate() error {
-	if len(backends) == 0 {
+func (be BackendConfigs) validate() error {
+	if len(be) == 0 {
 		return fmt.Errorf("backends: must contain at least one backend")
 	}
-	for i, backend := range backends {
+	for i, backend := range be {
 		target, err := url.Parse(backend.URL)
 		if err != nil || target.Hostname() == "" || (target.Scheme != "http" && target.Scheme != "https") {
 			return fmt.Errorf("backends[%d].url: must be an absolute HTTP or HTTPS URL", i)
@@ -128,8 +147,8 @@ func (l LoggingConfig) validate() error {
 
 func (h HealthConfig) validate() error {
 	if err := validateDurations(
-		durationField{"health.interval", h.Interval},
-		durationField{"health.timeout", h.Timeout},
+		durationField{"interval", h.Interval},
+		durationField{"timeout", h.Timeout},
 	); err != nil {
 		return err
 	}
@@ -137,28 +156,28 @@ func (h HealthConfig) validate() error {
 		return nil
 	}
 	if h.Interval <= 0 {
-		return fmt.Errorf("health.interval: must be positive when enabled")
+		return fmt.Errorf("interval: must be positive when enabled")
 	}
 	if h.Timeout <= 0 {
-		return fmt.Errorf("health.timeout: must be positive when enabled")
+		return fmt.Errorf("timeout: must be positive when enabled")
 	}
 	if !strings.HasPrefix(h.Path, "/") || strings.HasPrefix(h.Path, "//") || strings.ContainsAny(h.Path, " #") {
-		return fmt.Errorf("health.path: must be an absolute request path")
+		return fmt.Errorf("path: must be an absolute request path")
 	}
 	if _, err := url.ParseRequestURI(h.Path); err != nil {
-		return fmt.Errorf("health.path: %w", err)
+		return fmt.Errorf("path: %w", err)
 	}
 	if _, err := http.NewRequest(h.Method, "/", nil); h.Method == "" || err != nil {
-		return fmt.Errorf("health.method: must be a valid HTTP method")
+		return fmt.Errorf("method: must be a valid HTTP method")
 	}
 	if h.ExpectedStatus < 200 || h.ExpectedStatus > 599 {
-		return fmt.Errorf("health.expected_status: must be between 200 and 599")
+		return fmt.Errorf("expected_status: must be between 200 and 599")
 	}
 	if h.FailureThreshold < 1 {
-		return fmt.Errorf("health.failure_threshold: must be at least 1")
+		return fmt.Errorf("failure_threshold: must be at least 1")
 	}
 	if h.SuccessThreshold < 1 {
-		return fmt.Errorf("health.success_threshold: must be at least 1")
+		return fmt.Errorf("success_threshold: must be at least 1")
 	}
 	return nil
 }

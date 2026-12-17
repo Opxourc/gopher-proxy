@@ -13,21 +13,39 @@ import (
 )
 
 // Config is the required configuration of the proxy.
-// It specifiies how the proxy and it's contents should work and their limits.
+// It specifiies how the proxy and its features should work and their constraints.
 //
 // A default configuration is provided by calling Default() and should be used as a starting configuration.
 // User modified configurations, which should be defined in a seperate file, will overwrite these default values.
+//
 // Even though these values are overwritten, they should always be verified with the Validate()
 // method so it doesn't contain invalid values.
 type Config struct {
 	Proxy     ProxyConfig     `yaml:"proxy"`
-	Balancer  BalancerConfig  `yaml:"balancer"`
-	Backends  BackendsConfig  `yaml:"backends"`
-	Health    HealthConfig    `yaml:"health"`
+	Upstreams UpstreamConfigs `yaml:"upstreams"`
 	Transport TransportConfig `yaml:"transport"`
 	Logging   LoggingConfig   `yaml:"logging"`
 	TLS       TLSConfig       `yaml:"tls"`
 	Metrics   MetricsConfig   `yaml:"metrics"`
+}
+
+type UpstreamConfigs []UpstreamConfig
+type UpstreamConfig struct {
+	Name      string     `yaml:"name"`
+	Algorithm string     `yaml:"algorithm"`
+	Pool      PoolConfig `yaml:"pool"`
+}
+
+type PoolConfig struct {
+	HealthCheck HealthConfig   `yaml:"health_check"`
+	Backends    BackendConfigs `yaml:"backends"`
+}
+
+type BackendConfigs []BackendConfig
+type BackendConfig struct {
+	ID     string `yaml:"id"`
+	URL    string `yaml:"url"`
+	Weight int    `yaml:"weight"`
 }
 
 type ProxyConfig struct {
@@ -38,17 +56,6 @@ type ProxyConfig struct {
 	IdleTimeout       time.Duration `yaml:"idle_timeout"`
 	MaxHeaderBytes    int           `yaml:"max_header_bytes"`
 	ShutdownTimeout   time.Duration `yaml:"shutdown_timeout"`
-}
-
-type BalancerConfig struct {
-	Algorithm string `yaml:"algorithm"`
-}
-
-type BackendsConfig []BackendConfig
-
-type BackendConfig struct {
-	URL    string `yaml:"url"`
-	Weight int    `yaml:"weight"`
 }
 
 type HealthConfig struct {
