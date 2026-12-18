@@ -21,6 +21,18 @@ func NewPool(b *[]*Backend) *Pool {
 	}
 }
 
+// Clone copies the pool and its backends. Callers must serialize it with
+// balancers that update the backends' current weights.
+func (bp *Pool) Clone() *Pool {
+	members := bp.Backends()
+	for i, member := range members {
+		if member != nil {
+			members[i] = member.clone()
+		}
+	}
+	return &Pool{backends: members}
+}
+
 // Add appends a Backend to the BackendPool.
 func (bp *Pool) Add(be *Backend) {
 	bp.mu.Lock()

@@ -1,80 +1,61 @@
 package backend
 
 import (
-	"context"
-	"errors"
-	"io"
-	"net"
-	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"sync/atomic"
 	"uuid"
 )
 
-// Backend is some server application that handles forwarded requests from the reverse proxy.
-// Responses from the server are sent back to the proxy after processing.
+// Backend is a server that handles forwarded requests and returns a response.
+// This server is often hosted somewhere else not related to the proxy application.
 type Backend struct {
 	ID             uuid.UUID
 	URL            *url.URL
-	ReverseProxy   *httputil.ReverseProxy
 	Alive          atomic.Bool
 	ActiveRequests atomic.Int64
 	Weight         int
 	CurrentWeight  int
 }
 
-// NewBackend creates a new backend
-func NewBackend(rawURL string, transport http.RoundTripper) (*Backend, error) {
+// clone copies the backend state and URL.
+// The caller must synchronize access to CurrentWeight.
+func (b *Backend) clone() *Backend {
+	cloned := &Backend{
+		ID:            b.ID,
+		Weight:        b.Weight,
+		CurrentWeight: b.CurrentWeight,
+	}
+	cloned.SetAlive(b.IsAlive())
+	cloned.ActiveRequests.Store(b.GetActiveRequests())
+	if b.URL != nil {
+		target := *b.URL
+		if user := target.User; user != nil {
+			if password, ok := user.Password(); ok {
+				target.User = url.UserPassword(user.Username(), password)
+			} else {
+				target.User = url.User(user.Username())
+			}
+		}
+		cloned.URL = &target
+	}
+	return cloned
+}
+
+// NewBackend creates a new backend that represents the specific URL.
+func NewBackend(rawURL string) (*Backend, error) {
 	url, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
 	}
 
-	proxy := httputil.NewSingleHostReverseProxy(url)
 	backend := &Backend{
 		ID:            uuid.New(),
 		URL:           url,
-		ReverseProxy:  proxy,
 		Weight:        1,
 		CurrentWeight: 0,
 	}
 	backend.Alive.Store(true)
 	backend.ActiveRequests.Store(0)
-
-	if transport != nil {
-		proxy.Transport = transport
-	}
-
-	// Handle potential errors the proxy may encounter when forwarding requests to a backend.
-	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		switch r.Context().Err() {
-		case context.Canceled:
-			// Client is gone; no response to return.
-			return
-		case context.DeadlineExceeded:
-			http.Error(w, http.StatusText(http.StatusGatewayTimeout), http.StatusGatewayTimeout)
-			return
-		}
-
-		status := http.StatusInternalServerError
-		var networkErr net.Error
-
-		switch {
-		case errors.As(err, &networkErr):
-			backend.SetAlive(false)
-			status = http.StatusBadGateway
-			if networkErr.Timeout() {
-				status = http.StatusGatewayTimeout
-			}
-		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-			backend.SetAlive(false)
-			status = http.StatusBadGateway
-		}
-
-		http.Error(w, http.StatusText(status), status)
-	}
-
 	return backend, nil
 }
 
