@@ -1,12 +1,6 @@
 package config
 
-import (
-	"net/http"
-	"time"
-
-	"github.com/Opxourc/gopher-proxy/internal/balancer"
-	"go.yaml.in/yaml/v4"
-)
+import "time"
 
 // Default returns the starting configuration for decoding YAML. Decoding into
 // it preserves defaults for omitted fields without replacing explicit values.
@@ -38,29 +32,4 @@ func Default() *Config {
 			Format: "text",
 		},
 	}
-}
-
-// UnmarshalYAML applies defaults to each upstream before decoding its overrides.
-func (u *UpstreamConfig) UnmarshalYAML(node *yaml.Node) error {
-	type upstream UpstreamConfig
-	decoded := upstream{
-		Algorithm: balancer.AlgoRoundRobin,
-		Pool: PoolConfig{
-			HealthCheck: HealthConfig{
-				Enabled:          true,
-				Interval:         5 * time.Second,
-				Timeout:          2 * time.Second,
-				Path:             "/",
-				Method:           http.MethodGet,
-				ExpectedStatus:   http.StatusOK,
-				FailureThreshold: 1,
-				SuccessThreshold: 1,
-			},
-		},
-	}
-	if err := node.Load(&decoded, yaml.WithKnownFields()); err != nil {
-		return err
-	}
-	*u = UpstreamConfig(decoded)
-	return nil
 }

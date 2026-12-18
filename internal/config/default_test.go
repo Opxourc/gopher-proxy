@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ func TestLoadUpstreamDefaults(t *testing.T) {
 upstreams:
   - name: api
     pool:
-      health_check:
+      prober:
         enabled: false
         timeout: 0s
       backends:
@@ -38,13 +39,14 @@ upstreams:
 	}
 
 	api, assets := cfg.Upstreams[0], cfg.Upstreams[1]
-	health := api.Pool.HealthCheck
+	health := api.Pool.Prober
+	_, expectsOK := health.ExpectedStatuses[http.StatusOK]
 	if cfg.Proxy != Default().Proxy || api.Algorithm != balancer.AlgoRoundRobin ||
-		health.Interval != 5*time.Second || health.Path != "/" {
+		health.Interval != 5*time.Second || !expectsOK {
 		t.Errorf("omitted fields did not keep their defaults: %+v", api)
 	}
-	if health.Enabled || health.Timeout != 0 || !assets.Pool.HealthCheck.Enabled {
-		t.Errorf("health settings leaked or explicit values were overwritten: api=%+v assets=%+v", health, assets.Pool.HealthCheck)
+	if health.Enabled || health.Timeout != 0 || !assets.Pool.Prober.Enabled {
+		t.Errorf("health settings leaked or explicit values were overwritten: api=%+v assets=%+v", health, assets.Pool.Prober)
 	}
 	if assets.Algorithm != balancer.AlgoLeastConnections || assets.Pool.Backends[0].Weight != 2 {
 		t.Errorf("explicit upstream settings were overwritten: %+v", assets)
