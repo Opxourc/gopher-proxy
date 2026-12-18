@@ -14,41 +14,41 @@ type Pool struct {
 }
 
 // NewPool creates a pool with the given backends.
-func NewPool(b *[]*Backend) *Pool {
-	return &Pool{
-		backends: slices.Clone(*b),
-		mu:       sync.RWMutex{},
-	}
+func NewPool(backends []*Backend) *Pool {
+	return &Pool{backends: slices.Clone(backends)}
 }
 
-// Clone copies the pool and its backends. Callers must serialize it with
-// balancers that update the backends' current weights.
-func (bp *Pool) Clone() *Pool {
-	members := bp.Backends()
-	for i, member := range members {
-		if member != nil {
-			members[i] = member.clone()
+// Clone copies the pool and its backends.
+// To capture scores from the same selection cycle,
+// clone through the balancer, which locks around selection.
+func (p *Pool) Clone() *Pool {
+	backends := p.Backends()
+
+	for i, be := range backends {
+		if be != nil {
+			backends[i] = be.clone()
 		}
 	}
-	return &Pool{backends: members}
+
+	return &Pool{backends: backends}
 }
 
 // Add appends a Backend to the BackendPool.
-func (bp *Pool) Add(be *Backend) {
-	bp.mu.Lock()
-	defer bp.mu.Unlock()
+func (p *Pool) Add(be *Backend) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 
-	bp.backends = append(bp.backends, be)
+	p.backends = append(p.backends, be)
 }
 
 // Delete removes the first backend with the given ID and reports whether it was found.
-func (bp *Pool) Delete(id uuid.UUID) bool {
-	bp.mu.Lock()
-	defer bp.mu.Unlock()
+func (p *Pool) Delete(id uuid.UUID) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 
-	for i, be := range bp.backends {
+	for i, be := range p.backends {
 		if be != nil && be.ID == id {
-			bp.backends = slices.Delete(bp.backends, i, i+1)
+			p.backends = slices.Delete(p.backends, i, i+1)
 			return true
 		}
 	}
@@ -57,17 +57,17 @@ func (bp *Pool) Delete(id uuid.UUID) bool {
 }
 
 // Backends returns a snapshot of pool membership, not copies of the backends.
-func (bp *Pool) Backends() []*Backend {
-	bp.mu.RLock()
-	defer bp.mu.RUnlock()
+func (p *Pool) Backends() []*Backend {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 
-	return slices.Clone(bp.backends)
+	return slices.Clone(p.backends)
 }
 
 // Count returns the number of backends in the pool.
-func (bp *Pool) Count() int {
-	bp.mu.RLock()
-	defer bp.mu.RUnlock()
+func (p *Pool) Count() int {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 
-	return len(bp.backends)
+	return len(p.backends)
 }
