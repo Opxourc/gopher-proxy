@@ -64,7 +64,7 @@ balancing are established areas of responsibility.
 - The project has explored and implemented round-robin (including smooth
 weighted round-robin) and least-connections balancing.
 - Runtime creation and management of backends and pools, potentially through
-an API, is a desired direction.
+an API, is a potential direction.
 - A registry of named upstreams, where upstreams associate backend pools with
 a balancer, has been discussed. The precise types, package boundaries, and
 ownership are not finalized by this document.
@@ -94,6 +94,10 @@ mutable state and how it is synchronized.
 requests where relevant. Do not silently change existing selection behavior.
 - Preserve backward compatibility where practical; explicitly discuss breaking
 changes before implementing them.
+- Keep features decoupled from one another if possible so there's clear
+seperation of concerns.
+- Follow the KISS principle to keep logic straightforward and simple
+and only implement complex logic as a last resort.
 
 ## Implementation and verification
 
