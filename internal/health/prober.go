@@ -108,9 +108,9 @@ func (p *Prober) probeAll(ctx context.Context) {
 		p.BackendPings[b] = cur
 
 		if cur <= -p.FailureThreshold {
-			b.SetAlive(false)
+			b.SetState(backend.StateOffline)
 		} else if cur >= p.SuccessThreshold {
-			b.SetAlive(true)
+			b.SetState(backend.StateOnline)
 		}
 	}
 }

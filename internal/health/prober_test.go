@@ -21,11 +21,11 @@ func TestProberMarksBackendAlive(t *testing.T) {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
-	be, err := backend.NewBackend(server.URL+"/health", nil)
+	be, err := backend.NewBackend(server.URL+"/health", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	be.SetAlive(false)
+	be.SetState(backend.StateOffline)
 
 	pool := &backend.Pool{}
 	pool.Add(be)
@@ -42,13 +42,13 @@ func TestProberMarksBackendAlive(t *testing.T) {
 
 	prober.probeAll(t.Context())
 
-	if !be.IsAlive() {
+	if be.State() != backend.StateOnline {
 		t.Fatal("backend was not marked alive after receiving a 200 OK response")
 	}
 }
 
 func TestProbeThresholdsAndResponseCleanup(t *testing.T) {
-	be, err := backend.NewBackend("http://backend.example", nil)
+	be, err := backend.NewBackend("http://backend.example", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,22 +63,22 @@ func TestProbeThresholdsAndResponseCleanup(t *testing.T) {
 
 	for i, step := range []struct {
 		status int
-		alive  bool
+		state  backend.State
 	}{
-		{http.StatusServiceUnavailable, true},
-		{http.StatusOK, true},
-		{http.StatusServiceUnavailable, true},
-		{http.StatusServiceUnavailable, false},
-		{http.StatusOK, false},
-		{http.StatusOK, true},
+		{http.StatusServiceUnavailable, backend.StateOnline},
+		{http.StatusOK, backend.StateOnline},
+		{http.StatusServiceUnavailable, backend.StateOnline},
+		{http.StatusServiceUnavailable, backend.StateOffline},
+		{http.StatusOK, backend.StateOffline},
+		{http.StatusOK, backend.StateOnline},
 	} {
 		body := &trackedBody{Reader: strings.NewReader("health response")}
 		pro.Client.Transport = probeTransport(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: step.status, Body: body}, nil
 		})
 		pro.probeAll(t.Context())
-		if be.IsAlive() != step.alive || !body.closed {
-			t.Fatalf("probe %d: alive=%v (want %v), response closed=%v", i+1, be.IsAlive(), step.alive, body.closed)
+		if got := be.State(); got != step.state || !body.closed {
+			t.Fatalf("probe %d: state=%s (want %s), response closed=%v", i+1, got, step.state, body.closed)
 		}
 	}
 
@@ -90,7 +90,7 @@ func TestProbeThresholdsAndResponseCleanup(t *testing.T) {
 }
 
 func TestCanceledProbeLeavesBackendHealthUnchanged(t *testing.T) {
-	be, err := backend.NewBackend("http://backend.example", nil)
+	be, err := backend.NewBackend("http://backend.example", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestCanceledProbeLeavesBackendHealthUnchanged(t *testing.T) {
 	})
 
 	p.probeAll(ctx)
-	if !be.IsAlive() || len(p.BackendPings) != 0 {
+	if be.State() != backend.StateOnline || len(p.BackendPings) != 0 {
 		t.Fatal("cancellation was counted as a failed probe")
 	}
 }
