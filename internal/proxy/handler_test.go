@@ -26,12 +26,17 @@ func createServer(t *testing.T) *httptest.Server {
 }
 
 func TestRejectRequestsIfEmptyPool(t *testing.T) {
-	pool := &backend.BackendPool{}
+	pool := &backend.Pool{}
 
 	req := httptest.NewRequest(http.MethodHead, "/api", nil)
 	rec := httptest.NewRecorder()
 
-	handler := &proxy.Handler{Balancer: balancer.NewRoundRobin(pool)}
+	lb, err := balancer.NewBalancer(balancer.AlgoRoundRobinWeighted, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler := proxy.NewReverseProxy(nil).Handler(func() balancer.Balancer { return lb })
 	handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusServiceUnavailable {
@@ -44,17 +49,23 @@ func TestRejectRequestsIfEmptyPool(t *testing.T) {
 }
 
 func TestRequestForwarding(t *testing.T) {
-	pool := &backend.BackendPool{}
+	pool := &backend.Pool{}
 
 	for range 2 {
-		server, err := backend.NewBackend(createServer(t).URL, nil)
+		server, err := backend.NewBackend(createServer(t).URL, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		pool.AddBackend(server)
+
+		pool.Add(server)
 	}
 
-	handler := &proxy.Handler{Balancer: balancer.NewRoundRobin(pool)}
+	lb, err := balancer.NewBalancer(balancer.AlgoRoundRobinWeighted, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler := proxy.NewReverseProxy(nil).Handler(func() balancer.Balancer { return lb })
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
