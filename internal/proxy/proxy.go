@@ -33,26 +33,24 @@ func NewReverseProxy(transport http.RoundTripper) *ReverseProxy {
 	}}
 }
 
-// Handler serves requests using the live balancer returned by lookup.
-// A missing balancer or backend results in 503 without forwarding the request.
-func (p *ReverseProxy) Handler(lookup func() balancer.Balancer) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var be *backend.Backend
-		if lb := lookup(); lb != nil {
-			be = lb.Next()
-		}
+// Forward selects a backend using lb and forwards the request.
+// A missing balancer or backend results in 503.
+func (p *ReverseProxy) Forward(w http.ResponseWriter, r *http.Request, lb balancer.Balancer) {
+	var be *backend.Backend
+	if lb != nil {
+		be = lb.Next()
+	}
 
-		if be == nil || be.URL == nil {
-			http.Error(w, "No backends available", http.StatusServiceUnavailable)
-			return
-		}
+	if be == nil || be.URL == nil {
+		http.Error(w, "No backends available", http.StatusServiceUnavailable)
+		return
+	}
 
-		be.IncInFlight()
-		defer be.DecInFlight()
+	be.IncInFlight()
+	defer be.DecInFlight()
 
-		ctx := context.WithValue(r.Context(), backendKey{}, be)
-		p.proxy.ServeHTTP(w, r.WithContext(ctx))
-	})
+	ctx := context.WithValue(r.Context(), backendKey{}, be)
+	p.proxy.ServeHTTP(w, r.WithContext(ctx))
 }
 
 func handleForwardError(w http.ResponseWriter, r *http.Request, err error) {

@@ -56,7 +56,7 @@ func TestRoundTripper(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "http://gateway.example"+item, nil)
 
 	r.Header.Set("X-Forwarded-For", "198.51.100.1")
-	proxyHandler(t, be, transport).ServeHTTP(w, r)
+	forwardRequest(t, w, r, be, transport)
 
 	if w.Code != http.StatusCreated || w.Body.String() != body {
 		t.Errorf("response = %d %q, want %d %q", w.Code, w.Body.String(), http.StatusCreated, body)
@@ -124,7 +124,8 @@ func TestProxyErrorHandler(t *testing.T) {
 
 			w := httptest.NewRecorder()
 			w.Code = 0 // Distinguish no write from an implicit 200 response.
-			proxyHandler(t, be, tt.forward).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(tt.ctx))
+			r := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(tt.ctx)
+			forwardRequest(t, w, r, be, tt.forward)
 
 			wantBody := ""
 			if tt.wantCode != 0 {
@@ -143,7 +144,7 @@ func TestProxyErrorHandler(t *testing.T) {
 	}
 }
 
-func proxyHandler(t *testing.T, be *backend.Backend, transport http.RoundTripper) http.Handler {
+func forwardRequest(t *testing.T, w http.ResponseWriter, r *http.Request, be *backend.Backend, transport http.RoundTripper) {
 	t.Helper()
 
 	pool := &backend.Pool{}
@@ -154,5 +155,5 @@ func proxyHandler(t *testing.T, be *backend.Backend, transport http.RoundTripper
 		t.Fatal(err)
 	}
 
-	return proxy.NewReverseProxy(transport).Handler(func() balancer.Balancer { return lb })
+	proxy.NewReverseProxy(transport).Forward(w, r, lb)
 }

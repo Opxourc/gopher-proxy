@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"net"
 	"net/http"
 
 	"github.com/Opxourc/gopher-proxy/internal/config"
@@ -11,7 +12,11 @@ func NewTransport(cfg *config.Config) *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	tcfg := cfg.Transport
 
+	dialer := net.Dialer{Timeout: tcfg.DialTimeout, KeepAlive: tcfg.KeepAlive}
+	t.DialContext = dialer.DialContext
 	t.TLSHandshakeTimeout = tcfg.TLSHandshakeTimeout
+	t.ResponseHeaderTimeout = tcfg.ResponseHeaderTimeout
+	t.ExpectContinueTimeout = tcfg.ExpectContinueTimeout
 	t.IdleConnTimeout = tcfg.IdleConnTimeout
 	t.MaxIdleConns = tcfg.MaxIdleConns
 	t.MaxIdleConnsPerHost = tcfg.MaxIdleConnsPerHost

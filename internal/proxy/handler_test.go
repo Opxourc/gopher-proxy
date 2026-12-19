@@ -36,8 +36,7 @@ func TestRejectRequestsIfEmptyPool(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	handler := proxy.NewReverseProxy(nil).Handler(func() balancer.Balancer { return lb })
-	handler.ServeHTTP(rec, req)
+	proxy.NewReverseProxy(nil).Forward(rec, req, lb)
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf(
@@ -65,8 +64,10 @@ func TestRequestForwarding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	handler := proxy.NewReverseProxy(nil).Handler(func() balancer.Balancer { return lb })
-	server := httptest.NewServer(handler)
+	reverseProxy := proxy.NewReverseProxy(nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reverseProxy.Forward(w, r, lb)
+	}))
 	t.Cleanup(server.Close)
 
 	client := server.Client()
