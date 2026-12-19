@@ -7,35 +7,59 @@ import (
 	"github.com/Opxourc/gopher-proxy/internal/backend"
 )
 
-// LeastConnections uses an algorithm that will select backends that have the least
-// amount of active requests with weights to prioritize certain backends more or less.
-type LeastConnections struct {
-	pool *backend.BackendPool
-	mu   sync.Mutex
+type leastConnections struct {
+	pool     *backend.Pool
+	weighted bool
+	mu       sync.Mutex
 }
 
-// NewLeastConnections creates a new LeastConnections balancer with the given backend pool.
-func NewLeastConnections(pool *backend.BackendPool) *LeastConnections {
-	return &LeastConnections{
-		pool: pool,
-		mu:   sync.Mutex{},
+func newLeastConnections(pool *backend.Pool, weighted bool) *leastConnections {
+	return &leastConnections{
+		pool:     pool,
+		weighted: weighted,
 	}
 }
 
-func (lc *LeastConnections) NextBackend() *backend.Backend {
+func (lc *leastConnections) Algorithm() Algorithm {
+	if lc.weighted {
+		return AlgoLeastConnectionsWeighted
+	}
+
+	return AlgoLeastConnections
+}
+
+func (lc *leastConnections) Clone() (Balancer, *backend.Pool) {
 	lc.mu.Lock()
 	defer lc.mu.Unlock()
+
+	pool := lc.pool.Clone()
+
+	return &leastConnections{
+		pool:     pool,
+		weighted: lc.weighted,
+	}, pool
+}
+
+func (lc *leastConnections) Next() *backend.Backend {
+	lc.mu.Lock()
+	defer lc.mu.Unlock()
+
+	backends := lc.pool.Backends()
+
+	if !lc.weighted {
+		return pickLeastInflight(backends)
+	}
 
 	var candidates []*backend.Backend
 	minLoad := math.Inf(1)
 
-	// Find backends with the lowests weighted load.
-	for _, be := range lc.pool.Backends {
-		if !be.IsAlive() || be.Weight <= 0 {
+	// Find backends with the lowest weighted load.
+	for _, be := range backends {
+		if !isOnline(be) || be.Weight <= 0 {
 			continue
 		}
 
-		load := float64(be.GetActiveRequests()) / float64(be.Weight)
+		load := float64(be.Inflight()) / float64(be.Weight)
 
 		if load < minLoad {
 			minLoad = load
@@ -47,32 +71,30 @@ func (lc *LeastConnections) NextBackend() *backend.Backend {
 		}
 	}
 
-	// No healthy backends.
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	// No tie.
 	if len(candidates) == 1 {
 		return candidates[0]
 	}
 
-	return breakTie(candidates)
+	return pickSmoothWeighted(candidates)
 }
 
-func breakTie(candidates []*backend.Backend) *backend.Backend {
-	var selected *backend.Backend
-	totalWeight := 0
+func pickLeastInflight(backends []*backend.Backend) *backend.Backend {
+	var (
+		selected *backend.Backend
+		least    int64
+	)
 
-	for _, be := range candidates {
-		totalWeight += be.Weight
-		be.CurrentWeight += be.Weight
+	for _, be := range backends {
+		if !isOnline(be) {
+			continue
+		}
 
-		if selected == nil || be.CurrentWeight > selected.CurrentWeight {
+		count := be.Inflight()
+		if selected == nil || count < least {
 			selected = be
+			least = count
 		}
 	}
 
-	selected.CurrentWeight -= totalWeight
 	return selected
 }

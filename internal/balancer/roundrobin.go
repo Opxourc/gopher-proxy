@@ -1,50 +1,95 @@
 package balancer
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/Opxourc/gopher-proxy/internal/backend"
 )
 
-// RoundRobin uses an algorithm that will evenly distribute requests among backends
-// with weights to allow certain backends to be prioritized more or less.
-type RoundRobin struct {
-	pool *backend.BackendPool
-	mu   sync.Mutex
+type roundRobin struct {
+	mu       sync.Mutex
+	pool     *backend.Pool
+	weighted bool
+	next     int
 }
 
-// NewRoundRobin creates a new RoundRobin balancer with the given backend pool.
-func NewRoundRobin(pool *backend.BackendPool) *RoundRobin {
-	return &RoundRobin{
-		pool: pool,
-		mu:   sync.Mutex{},
+func newRoundRobin(pool *backend.Pool, weighted bool) *roundRobin {
+	return &roundRobin{pool: pool, weighted: weighted}
+}
+
+func (rr *roundRobin) Algorithm() Algorithm {
+	if rr.weighted {
+		return AlgoRoundRobinWeighted
 	}
+
+	return AlgoRoundRobin
 }
 
-func (rr *RoundRobin) NextBackend() *backend.Backend {
+func (rr *roundRobin) Clone() (Balancer, *backend.Pool) {
 	rr.mu.Lock()
 	defer rr.mu.Unlock()
 
+	pool := rr.pool.Clone()
+
+	return &roundRobin{
+		pool:     pool,
+		weighted: rr.weighted,
+		next:     rr.next,
+	}, pool
+}
+
+func (rr *roundRobin) Next() *backend.Backend {
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+
+	backends := rr.pool.Backends()
+
+	if !rr.weighted {
+		return rr.nextUnweighted(backends)
+	}
+
+	candidates := slices.DeleteFunc(backends, func(be *backend.Backend) bool {
+		return !isOnline(be) || be.Weight <= 0
+	})
+
+	return pickSmoothWeighted(candidates)
+}
+
+func (rr *roundRobin) nextUnweighted(members []*backend.Backend) *backend.Backend {
+	for offset := range len(members) {
+		index := (rr.next + offset) % len(members)
+
+		if be := members[index]; isOnline(be) {
+			rr.next = (index + 1) % len(members)
+			return be
+		}
+	}
+
+	return nil
+}
+
+// pickSmoothWeighted picks from eligible backends in pool order.
+// The caller serializes selection and cloning so score updates stay together.
+func pickSmoothWeighted(candidates []*backend.Backend) *backend.Backend {
 	var (
 		selected    *backend.Backend
+		bestScore   int64
 		totalWeight int
 	)
 
-	for _, be := range rr.pool.Backends {
-		if !be.IsAlive() || be.Weight <= 0 {
-			continue
-		}
-
+	for _, be := range candidates {
 		totalWeight += be.Weight
-		be.CurrentWeight += be.Weight
+		score := be.AddScore(be.Weight)
 
-		if selected == nil || be.CurrentWeight > selected.CurrentWeight {
+		if selected == nil || score > bestScore {
 			selected = be
+			bestScore = score
 		}
 	}
 
 	if selected != nil {
-		selected.CurrentWeight -= totalWeight
+		selected.AddScore(-totalWeight)
 	}
 
 	return selected
