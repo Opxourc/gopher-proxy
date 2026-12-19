@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/Opxourc/gopher-proxy/internal/balancer"
 	"go.yaml.in/yaml/v4"
@@ -14,9 +15,9 @@ import (
 
 type UpstreamConfigs []UpstreamConfig
 type UpstreamConfig struct {
-	Name      string     `yaml:"name"`
-	Algorithm string     `yaml:"algorithm"`
-	Pool      PoolConfig `yaml:"pool"`
+	Name      string             `yaml:"name"`
+	Algorithm balancer.Algorithm `yaml:"algorithm"`
+	Pool      PoolConfig         `yaml:"pool"`
 }
 
 type PoolConfig struct {
@@ -26,9 +27,9 @@ type PoolConfig struct {
 
 type BackendConfigs []BackendConfig
 type BackendConfig struct {
-	ID     string `yaml:"id"`
-	URL    string `yaml:"url"`
-	Weight int    `yaml:"weight"`
+	ID     *uuid.UUID `yaml:"id"`
+	URL    string     `yaml:"url"`
+	Weight int        `yaml:"weight"`
 }
 
 type ProberConfig struct {
@@ -49,23 +50,27 @@ func (cfgs UpstreamConfigs) validate() error {
 	names := make(map[string]struct{}, len(cfgs))
 
 	for i, up := range cfgs {
-		if strings.TrimSpace(up.Name) == "" {
+		name := strings.ToLower(strings.TrimSpace(up.Name))
+		if name == "" {
 			return fmt.Errorf("upstreams[%d].name: must not be blank", i)
 		}
 
-		if _, exists := names[up.Name]; exists {
+		if _, exists := names[name]; exists {
 			return fmt.Errorf("upstreams[%d].name: duplicate name %q", i, up.Name)
 		}
 
-		names[up.Name] = struct{}{}
+		names[name] = struct{}{}
 
+		weighted := false
 		switch up.Algorithm {
-		case balancer.AlgoLeastConnections, balancer.AlgoRoundRobin:
+		case balancer.AlgoLeastConnectionsWeighted, balancer.AlgoRoundRobinWeighted:
+			weighted = true
+		case balancer.AlgoLeastConnections, balancer.AlgoRoundRobin, balancer.AlgoRandom:
 		default:
 			return fmt.Errorf("upstreams[%d].algorithm: unknown algorithm %q", i, up.Algorithm)
 		}
 
-		if err := up.Pool.Backends.validate(); err != nil {
+		if err := up.Pool.Backends.validate(weighted); err != nil {
 			return fmt.Errorf("upstreams[%d].pool.%w", i, err)
 		}
 
@@ -77,12 +82,19 @@ func (cfgs UpstreamConfigs) validate() error {
 	return nil
 }
 
-func (be BackendConfigs) validate() error {
+func (be BackendConfigs) validate(weighted bool) error {
 	if len(be) == 0 {
 		return fmt.Errorf("backends: must contain at least one backend")
 	}
 
+	ids := make(map[uuid.UUID]struct{}, len(be))
 	for i, backend := range be {
+		if backend.ID != nil {
+			if _, exists := ids[*backend.ID]; exists {
+				return fmt.Errorf("backends[%d].id: duplicate ID %s", i, *backend.ID)
+			}
+			ids[*backend.ID] = struct{}{}
+		}
 		target, err := url.Parse(backend.URL)
 		if err != nil || target.Hostname() == "" || (target.Scheme != "http" && target.Scheme != "https") {
 			return fmt.Errorf("backends[%d].url: must be an absolute HTTP or HTTPS URL", i)
@@ -94,7 +106,7 @@ func (be BackendConfigs) validate() error {
 			}
 		}
 
-		if backend.Weight < 1 {
+		if weighted && backend.Weight < 1 {
 			return fmt.Errorf("backends[%d].weight: must be at least 1", i)
 		}
 	}
@@ -148,7 +160,7 @@ func (u *UpstreamConfig) UnmarshalYAML(node *yaml.Node) error {
 	type upstream UpstreamConfig
 
 	decoded := upstream{
-		Algorithm: balancer.AlgoRoundRobin,
+		Algorithm: balancer.AlgoRoundRobinWeighted,
 		Pool: PoolConfig{
 			Prober: ProberConfig{
 				Enabled:          true,

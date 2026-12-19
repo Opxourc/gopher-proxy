@@ -27,9 +27,5 @@ func Default() *Config {
 			MaxConnsPerHost:       0,
 			ForceAttemptHTTP2:     true,
 		},
-		Logging: LoggingConfig{
-			Level:  "info",
-			Format: "text",
-		},
 	}
 }

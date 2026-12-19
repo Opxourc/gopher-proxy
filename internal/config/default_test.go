@@ -41,7 +41,7 @@ upstreams:
 	api, assets := cfg.Upstreams[0], cfg.Upstreams[1]
 	health := api.Pool.Prober
 	_, expectsOK := health.ExpectedStatuses[http.StatusOK]
-	if cfg.Proxy != Default().Proxy || api.Algorithm != balancer.AlgoRoundRobin ||
+	if cfg.Proxy != Default().Proxy || api.Algorithm != balancer.AlgoRoundRobinWeighted ||
 		health.Interval != 5*time.Second || !expectsOK {
 		t.Errorf("omitted fields did not keep their defaults: %+v", api)
 	}

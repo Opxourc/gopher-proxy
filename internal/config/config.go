@@ -21,20 +21,30 @@ import (
 // Even though these values are overwritten, they should always be verified with the Validate()
 // method so it doesn't contain invalid values.
 type Config struct {
-	Proxy     ProxyConfig     `yaml:"proxy"`
-	Upstreams UpstreamConfigs `yaml:"upstreams"`
-	Transport TransportConfig `yaml:"transport"`
-	Logging   LoggingConfig   `yaml:"logging"`
-	TLS       TLSConfig       `yaml:"tls"`
-	Metrics   MetricsConfig   `yaml:"metrics"`
+	Proxy     ProxyConfig       `yaml:"proxy"`
+	Routes    map[string]string `yaml:"routes"`
+	Upstreams UpstreamConfigs   `yaml:"upstreams"`
+	Transport TransportConfig   `yaml:"transport"`
+	TLS       TLSConfig         `yaml:"tls"`
 }
 
 type TLSConfig struct {
-	Enabled bool `yaml:"enabled"`
+	Enabled  bool   `yaml:"enabled"`
+	CertFile string `yaml:"cert_file"`
+	KeyFile  string `yaml:"key_file"`
 }
 
-type MetricsConfig struct {
-	Enabled bool `yaml:"enabled"`
+func (t TLSConfig) validate() error {
+	if !t.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(t.CertFile) == "" {
+		return errors.New("tls.cert_file: required when TLS is enabled")
+	}
+	if strings.TrimSpace(t.KeyFile) == "" {
+		return errors.New("tls.key_file: required when TLS is enabled")
+	}
+	return nil
 }
 
 // Validate checks whether the configuration can be used by the proxy.
@@ -42,8 +52,9 @@ func (c *Config) Validate() error {
 	for _, validate := range []func() error{
 		c.Proxy.validate,
 		c.Upstreams.validate,
+		c.validateRoutes,
 		c.Transport.validate,
-		c.Logging.validate,
+		c.TLS.validate,
 	} {
 		if err := validate(); err != nil {
 			return err
