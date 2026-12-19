@@ -1,14 +1,18 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
-	"time"
+	"os/signal"
+	"syscall"
 
 	"github.com/Opxourc/gopher-proxy/internal/backend"
 	"github.com/Opxourc/gopher-proxy/internal/balancer"
 	"github.com/Opxourc/gopher-proxy/internal/config"
+	"github.com/Opxourc/gopher-proxy/internal/gateway"
 	"github.com/Opxourc/gopher-proxy/internal/health"
 	"github.com/Opxourc/gopher-proxy/internal/proxy"
 )
@@ -20,39 +24,70 @@ func main() {
 	}
 
 	transport := proxy.NewTransport(cfg)
+	gw := gateway.NewGateway(transport, cfg.Routes)
 
-	pool := &backend.BackendPool{}
-	for i, configBackend := range cfg.Backends {
-		backend, err := backend.NewBackend(configBackend.URL, transport)
+	for _, up := range cfg.Upstreams {
+		var backends []*backend.Backend
+
+		for _, b := range up.Pool.Backends {
+			be, err := backend.NewBackend(b.URL, b.Weight)
+			if err != nil {
+				log.Fatalf("cannot create backend for %s: %v", up.Name, err)
+			}
+			if b.ID != nil {
+				be.ID = *b.ID
+			}
+			backends = append(backends, be)
+		}
+
+		pool := backend.NewPool(backends)
+		pro := health.NewProber(up.Pool.Prober, pool)
+
+		lb, err := balancer.NewBalancer(up.Algorithm, pool)
 		if err != nil {
-			log.Fatalf("unable to create backend %d: %v", i, err)
+			log.Fatalf("failed to create balancer for %s", up.Name)
 		}
-		backend.Weight = configBackend.Weight
-		pool.AddBackend(backend)
-	}
 
-	balancer, err := balancer.NewBalancer(cfg.Balancer.Algorithm, pool)
-	if err != nil {
-		log.Fatalf("failed to create balancer: %v", err)
-	}
-
-	if cfg.Health.Enabled {
-		checker := health.HealthChecker{
-			Pool:     pool,
-			Interval: cfg.Health.Interval,
-			Path:     cfg.Health.Path,
-			Client:   &http.Client{Timeout: cfg.Health.Timeout},
+		if err := gw.Register(up.Name, lb, &pro, pool); err != nil {
+			log.Fatal(err)
 		}
-		go checker.Start()
 	}
 
 	server := &http.Server{
 		Addr:              cfg.Proxy.Address,
-		Handler:           &proxy.Handler{Balancer: balancer},
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		Handler:           &gw,
+		ReadTimeout:       cfg.Proxy.ReadTimeout,
+		ReadHeaderTimeout: cfg.Proxy.ReadHeaderTimeout,
+		WriteTimeout:      cfg.Proxy.WriteTimeout,
+		IdleTimeout:       cfg.Proxy.IdleTimeout,
+		MaxHeaderBytes:    cfg.Proxy.MaxHeaderBytes,
 	}
 
-	log.Printf("proxy listening on %s\n", cfg.Proxy.Address)
-	log.Fatal(server.ListenAndServe())
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	serverErr := make(chan error, 1)
+	go func() {
+		if cfg.TLS.Enabled {
+			log.Printf("proxy serving HTTPS on %s", server.Addr)
+			serverErr <- server.ListenAndServeTLS(cfg.TLS.CertFile, cfg.TLS.KeyFile)
+			return
+		}
+		log.Printf("proxy serving HTTP on %s", server.Addr)
+		serverErr <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	case <-ctx.Done():
+		stop()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Proxy.ShutdownTimeout)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			log.Fatalf("proxy shutdown: %v", err)
+		}
+	}
 }
