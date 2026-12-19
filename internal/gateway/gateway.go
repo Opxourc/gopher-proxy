@@ -4,31 +4,67 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/http/httputil"
+	"net"
+	"net/http"
 	"strings"
 	"sync"
 
 	"github.com/Opxourc/gopher-proxy/internal/backend"
 	"github.com/Opxourc/gopher-proxy/internal/balancer"
 	"github.com/Opxourc/gopher-proxy/internal/health"
+	"github.com/Opxourc/gopher-proxy/internal/proxy"
 	"github.com/Opxourc/gopher-proxy/internal/upstream"
 )
 
-// Gateway manages the upstreams available at the proxy's entry point.
+// Gateway routes requests by hostname to registered upstreams.
 // A Gateway must not be copied after first use.
 type Gateway struct {
-	proxy     *httputil.ReverseProxy
+	proxy     *proxy.ReverseProxy
+	routes    map[string]string // Immutable after construction.
 	mu        sync.RWMutex
 	upstreams map[string]upstream.Upstream
 }
 
-// NewGateway creates a gateway with no upstreams and the provided proxy.
-func NewGateway(p *httputil.ReverseProxy) Gateway {
-	return Gateway{proxy: p}
+// NewGateway copies the validated hostname routes and creates a shared reverse proxy.
+// Register the upstreams before serving requests.
+func NewGateway(transport http.RoundTripper, routes map[string]string) Gateway {
+	hosts := make(map[string]string, len(routes))
+
+	for host, name := range routes {
+		hosts[hostnameKey(host)] = upstreamKey(name)
+	}
+
+	return Gateway{
+		proxy:  proxy.NewReverseProxy(transport),
+		routes: hosts,
+	}
 }
 
-// Register adds an upstream by name. Names are case-insensitive and leading
-// and trailing whitespace is ignored. Duplicate names return an error.
+// ServeHTTP matches the request host and looks up the live upstream.
+// This is the entry point for all requests coming into the proxy.
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	host := r.Host
+
+	if hostname, _, err := net.SplitHostPort(host); err == nil {
+		host = hostname
+	}
+
+	name, ok := g.routes[hostnameKey(host)]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
+	g.mu.RLock()
+	lb := g.upstreams[name].Balancer
+	g.mu.RUnlock()
+
+	g.proxy.Forward(w, r, lb)
+}
+
+// Register adds an upstream by name.
+// Names are case-insensitive and leading and trailing whitespace is ignored.
+// Duplicate names return an error.
 func (g *Gateway) Register(name string, lb balancer.Balancer, pro *health.Prober, pool *backend.Pool) error {
 	name = upstreamKey(name)
 	if name == "" {
@@ -114,4 +150,8 @@ func (g *Gateway) Count() int {
 
 func upstreamKey(n string) string {
 	return strings.ToLower(strings.TrimSpace(n))
+}
+
+func hostnameKey(host string) string {
+	return strings.ToLower(strings.TrimSuffix(host, "."))
 }
