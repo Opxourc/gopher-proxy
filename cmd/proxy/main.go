@@ -15,6 +15,7 @@ import (
 	"github.com/Opxourc/gopher-proxy/internal/gateway"
 	"github.com/Opxourc/gopher-proxy/internal/health"
 	"github.com/Opxourc/gopher-proxy/internal/proxy"
+	_ "github.com/joho/godotenv/autoload"
 )
 
 func main() {
