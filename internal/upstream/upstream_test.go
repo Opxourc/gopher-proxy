@@ -2,9 +2,7 @@ package upstream_test
 
 import (
 	"context"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -16,14 +14,18 @@ import (
 )
 
 func TestSnapshotClonesLiveServices(t *testing.T) {
-	be, err := backend.NewBackend("http://backend.example", nil)
+	be, err := backend.NewBackend("http://backend.example", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	pool := &backend.Pool{}
 	pool.Add(be)
-	live, err := upstream.New("api", balancer.NewRoundRobin(pool), nil, pool)
+	lb, err := balancer.NewBalancer(balancer.AlgoRoundRobinWeighted, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := upstream.New("api", lb, nil, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,16 +41,16 @@ func TestSnapshotClonesLiveServices(t *testing.T) {
 	}
 
 	cloned := members[0]
-	if cloned == be || cloned.URL == be.URL || cloned.ReverseProxy == be.ReverseProxy {
+	if cloned == be || cloned.URL == be.URL {
 		t.Fatal("cloned backend shares live state")
 	}
-	if got := entry.Balancer.NextBackend(); got != cloned {
+	if got := entry.Balancer.Next(); got != cloned {
 		t.Fatal("cloned balancer did not select from its cloned pool")
 	}
 
 	cloned.URL.Host = "changed.example"
-	cloned.ReverseProxy.ErrorHandler(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), io.EOF)
-	if cloned.IsAlive() || !be.IsAlive() || be.URL.Host != "backend.example" {
+	cloned.SetState(backend.StateOffline)
+	if cloned.State() != backend.StateOffline || be.State() != backend.StateOnline || be.URL.Host != "backend.example" {
 		t.Fatal("changing the cloned backend affected live state")
 	}
 
@@ -59,7 +61,7 @@ func TestSnapshotClonesLiveServices(t *testing.T) {
 }
 
 func TestUpstreamCancelsActiveProbe(t *testing.T) {
-	be, err := backend.NewBackend("http://backend.example", nil)
+	be, err := backend.NewBackend("http://backend.example", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +86,11 @@ func TestUpstreamCancelsActiveProbe(t *testing.T) {
 		return nil, r.Context().Err()
 	})
 
-	up, err := upstream.New("api", balancer.NewRoundRobin(pool), &prober, pool)
+	lb, err := balancer.NewBalancer(balancer.AlgoRoundRobinWeighted, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := upstream.New("api", lb, &prober, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +113,10 @@ func TestUpstreamCancelsActiveProbe(t *testing.T) {
 
 func TestNewRejectsInvalidComponents(t *testing.T) {
 	p := &backend.Pool{}
-	lb := balancer.NewRoundRobin(p)
+	lb, err := balancer.NewBalancer(balancer.AlgoRoundRobinWeighted, p)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, tt := range []struct {
 		name   string
