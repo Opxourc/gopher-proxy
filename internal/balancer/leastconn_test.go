@@ -108,9 +108,8 @@ func TestLeastConnectionsTracksActiveRequests(t *testing.T) {
 	pool.Add(primary)
 	pool.Add(fallback)
 
-	handler := proxy.NewReverseProxy(transport).Handler(func() balancer.Balancer { return lc })
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	proxy.NewReverseProxy(transport).Forward(rec, httptest.NewRequest(http.MethodGet, "/", nil), lc)
 	if rec.Code != http.StatusNoContent {
 		t.Errorf("response status = %d, want %d", rec.Code, http.StatusNoContent)
 	}
